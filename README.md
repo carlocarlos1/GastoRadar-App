@@ -34,6 +34,15 @@ O projeto não inclui Gradle Wrapper. Use uma instalação local compatível do 
 
 As funções usam variáveis de ambiente para a URL e as chaves do Supabase e para as credenciais do Mercado Pago. **Nunca versione chaves secretas, tokens de acesso, arquivos `.env` ou keystores.**
 
+Variáveis de ambiente necessárias (nomes — valores reais apenas no ambiente do Supabase):
+
+- `SUPABASE_URL` — URL do projeto Supabase.
+- `SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_ANON_KEY` — chave publicável (pública).
+- `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_SECRET_KEY` — chave de serviço (secreta, só no servidor).
+- `MERCADOPAGO_ENVIRONMENT` — `test` ou `production`.
+- `MERCADOPAGO_ACCESS_TOKEN` — token de acesso do Mercado Pago.
+- `MERCADOPAGO_WEBHOOK_SECRET` — segredo de validação do webhook.
+
 ## Integrações
 
 - Supabase Auth e armazenamento sincronizado por usuário.
