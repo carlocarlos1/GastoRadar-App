@@ -4,7 +4,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <queries>
-        <package android:name="dev.appmama" />
         <package android:name="com.spotify.music" />
         <package android:name="com.netflix.mediaclient" />
         <package android:name="com.google.android.youtube" />
@@ -18,10 +17,9 @@
         <package android:name="deezer.android.app" />
         <package android:name="com.gamepass" />
     </queries>
-    <application android:name=".RadarApp" android:theme="@style/GastoRadarTheme" android:label="Gasto Radar" android:icon="@mipmap/ic_launcher" android:allowBackup="true">
+        <application android:name=".RadarApp" android:theme="@style/GastoRadarTheme" android:label="Gasto Radar" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="false">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-            <intent-filter><action android:name="dev.appmama.action.OPEN_APP"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
             <intent-filter android:label="Gasto Radar Spotify OAuth">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
