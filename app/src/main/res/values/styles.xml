@@ -1,0 +1,16 @@
+<resources>
+    <style name="GastoRadarTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#18B87A</item>
+        <item name="android:windowBackground">#080F1D</item>
+    </style>
+    <style name="GastoRadarDatePickerDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#18B87A</item>
+        <item name="android:colorControlActivated">#18B87A</item>
+        <item name="android:windowBackground">#111D30</item>
+    </style>
+    <style name="GastoRadarDatePickerLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#16A36A</item>
+        <item name="android:colorControlActivated">#16A36A</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+    </style>
+</resources>

@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+def releaseSigning = [
+    storeFile: System.getenv('GASTO_RADAR_KEYSTORE_PATH'),
+    storePassword: System.getenv('GASTO_RADAR_KEYSTORE_PASSWORD'),
+    keyAlias: System.getenv('GASTO_RADAR_KEY_ALIAS'),
+    keyPassword: System.getenv('GASTO_RADAR_KEY_PASSWORD'),
+]
+def releaseSigningConfigured = releaseSigning.values().every { it != null && !it.trim().isEmpty() }
+
+dependencies {
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
+}
+
+android {
+    namespace 'br.com.gastoradar'
+    compileSdk 36
+    defaultConfig { applicationId 'br.com.gastoradar'; minSdk 26; targetSdk 36; versionCode 12; versionName '2.1' }
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            release {
+                storeFile rootProject.file(releaseSigning.storeFile)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (releaseSigningConfigured) signingConfig signingConfigs.release
+        }
+    }
+}

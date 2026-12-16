@@ -1,0 +1,48 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <queries>
+        <package android:name="dev.appmama" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.amazon.avod.thirdpartyclient" />
+        <package android:name="com.disney.disneyplus" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.google.android.apps.subscriptions.red" />
+        <package android:name="com.microsoft.office.officehubrow" />
+        <package android:name="com.crunchyroll.crunchyroid" />
+        <package android:name="com.scee.psxandroid" />
+        <package android:name="deezer.android.app" />
+        <package android:name="com.gamepass" />
+    </queries>
+    <application android:name=".RadarApp" android:theme="@style/GastoRadarTheme" android:label="Gasto Radar" android:icon="@mipmap/ic_launcher" android:allowBackup="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            <intent-filter><action android:name="dev.appmama.action.OPEN_APP"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+            <intent-filter android:label="Gasto Radar Spotify OAuth">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gastoradar" android:host="oauth" android:path="/spotify" />
+            </intent-filter>
+            <intent-filter android:label="Gasto Radar Mercado Pago">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gastoradar" android:host="billing" android:path="/mercadopago" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".PaymentActionReceiver" android:exported="false" />
+    </application>
+</manifest>

@@ -1,0 +1,4 @@
+Brand icon vector paths are from Simple Icons v16 and are stored locally for offline use.
+Simple Icons describes its base project as CC0, while individual brand icons may have
+separate trademark or license terms. Review the current disclaimer before reuse:
+https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md

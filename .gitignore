@@ -1,0 +1,36 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.hprof
+.externalNativeBuild/
+.cxx/
+
+# Local secrets and signing material
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Java / IDE
+*.class
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Node / Supabase local state
+node_modules/
+.supabase/
+
+# Local outputs
+*.apk
+*.aab
+
+# Upload archive (transport copy of the project)
+uploads/

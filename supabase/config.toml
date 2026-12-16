@@ -1,0 +1,14 @@
+[functions.mp-create-subscription]
+verify_jwt = false
+
+[functions.mp-cancel-subscription]
+verify_jwt = false
+
+[functions.mp-get-entitlement]
+verify_jwt = false
+
+[functions.mp-webhook]
+verify_jwt = false
+
+[functions.mp-return]
+verify_jwt = false
