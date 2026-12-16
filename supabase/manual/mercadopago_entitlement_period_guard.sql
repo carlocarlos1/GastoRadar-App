@@ -51,7 +51,7 @@ begin
     update public.gasto_radar_entitlements as e
        set status = p_status,
            plan = case
-               when lower(coalesce(p_payment_status, '')) in ('refunded', 'charged_back', 'in_mediation')
+               when lower(coalesce(p_payment_status, '')) in ('refunded', 'charged_back')
                    then 'free'
                when lower(coalesce(p_payment_status, '')) = 'approved'
                    and p_status in ('active', 'paused', 'canceled', 'past_due')
