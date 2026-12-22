@@ -93,6 +93,7 @@ Deno.serve(async (req: Request) => {
           && a?.payment !== null
           && typeof a?.payment === "object"
           && nonEmptyString(a?.payment?.id) !== ""
+          && nonEmptyString(a?.payment?.status).toLowerCase() === "approved"
         );
         let paymentId: string | null = null;
         let payment: any = null;
