@@ -88,8 +88,8 @@ Deno.serve(async (req: Request) => {
           nonEmptyString(a?.preapproval_id) === match.id
           && sellerId(a?.collector_id) === expectedSellerId
         );
-        let payment: any = null;
         let paymentId: string | null = null;
+        let payment: any = null;
         if (authMatch) {
           // Consulta o pagamento individual pelo payment.id em /v1/payments/{id}
           const chargePaymentId = nonEmptyString(authMatch?.charge?.payment?.id);
@@ -106,32 +106,37 @@ Deno.serve(async (req: Request) => {
           && payment.status === "approved"
           && Number(payment.transaction_amount) === 9
           && payment.currency_id === "BRL"
-          && nonEmptyString(preapproval_id) === match.id
+          && nonEmptyString(authMatch?.preapproval_id) === match.id
           && sellerId(payment.collector_id) === expectedSellerId;
         if (paymentApproved) {
           const subscriptionId = String(match.id);
           // Usa a data real de aprovação do pagamento, NÃO now
-          const paymentAt = iso(payment?.date_approved) ?? iso(authMatch?.date_approved) ?? null;
-          // Calcula o período baseado na data do pagamento aprovado
-          const periodEnd = paymentAt ? calculatePeriodEnd(paymentAt) : null;
-          // Passa o ID real do pagamento em p_payment_id
-          await adminRest("rpc/gasto_radar_apply_mp_event", "POST", {
-            p_event_id: `reconcile:${subscriptionId}`,
-            p_event_type: "subscription_preapproval",
-            p_resource_id: subscriptionId,
-            p_user_id: user.id,
-            p_subscription_id: subscriptionId,
-            p_external_reference: reference,
-            p_status: "active",
-            p_payment_status: "approved",
-            p_payment_id: paymentId,
-            p_payment_at: paymentAt,
-            p_period_start: paymentAt,
-            p_period_end: periodEnd,
-          });
-          // Refresh the row from the DB after applying the event.
-          const refreshed = await adminRest(`gasto_radar_entitlements?select=${encodeURIComponent(select)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
-          row = Array.isArray(refreshed) ? refreshed[0] : row;
+          const paymentAt = payment?.date_approved ? iso(payment.date_approved) : iso(authMatch?.date_approved);
+          // Sem date_approved válido, não concede Pro
+          if (!paymentAt) {
+            // Mantém Free/Pending e permite nova reconciliação quando o pagamento vier
+          } else {
+            // Calcula o período baseado na data do pagamento aprovado
+            const periodEnd = calculatePeriodEnd(paymentAt);
+            // Passa o ID real do pagamento em p_payment_id (chave de idempotência única)
+            await adminRest("rpc/gasto_radar_apply_mp_event", "POST", {
+              p_event_id: `reconcile:${paymentId}`,
+              p_event_type: "subscription_preapproval",
+              p_resource_id: subscriptionId,
+              p_user_id: user.id,
+              p_subscription_id: subscriptionId,
+              p_external_reference: reference,
+              p_status: "active",
+              p_payment_status: "approved",
+              p_payment_id: paymentId,
+              p_payment_at: paymentAt,
+              p_period_start: paymentAt,
+              p_period_end: periodEnd,
+            });
+            // Refresh the row from the DB after applying the event.
+            const refreshed = await adminRest(`gasto_radar_entitlements?select=${encodeURIComponent(select)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
+            row = Array.isArray(refreshed) ? refreshed[0] : row;
+          }
         }
         // Se ainda não houver pagamento aprovado, mantém o usuário em Free/Pending.
         // A reconciliação pode ser executada novamente quando o pagamento vier.
