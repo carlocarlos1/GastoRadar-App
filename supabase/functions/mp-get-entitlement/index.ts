@@ -55,8 +55,7 @@ Deno.serve(async (req: Request) => {
     // create function's final write never persisted the subscription id).
     // Query the official API by the server-generated external reference and,
     // only when the preapproval is confirmed (authorized), seller-owned and
-    // plan-matching, apply it through the service-role RPC. We never trust a
-    // client-supplied identifier; the confirmation comes from the MP API.
+    // plan-matching, and when the payment is confirmed (status=settled), apply it through the service-role RPC.
     const reference = nonEmptyString(row?.provider_external_reference);
     const storedSubscriptionId = nonEmptyString(row?.provider_subscription_id);
     if (row && reference.startsWith(`gasto-radar-pro:${user.id}:`) && !storedSubscriptionId && userIdFromExternalReference(reference) === user.id.toLowerCase()) {
@@ -69,25 +68,35 @@ Deno.serve(async (req: Request) => {
         && matchesPlan(item?.auto_recurring)
       );
       if (match?.id && nonEmptyString(match.status).toLowerCase() === "authorized") {
-        const subscriptionId = String(match.id);
-        const now = new Date().toISOString();
-        const periodEnd = iso(match.next_payment_date) ?? monthLater(now);
-        await adminRest("rpc/gasto_radar_apply_mp_event", "POST", {
-          p_event_id: `reconcile:${subscriptionId}`,
-          p_event_type: "subscription_preapproval",
-          p_resource_id: subscriptionId,
-          p_user_id: user.id,
-          p_subscription_id: subscriptionId,
-          p_external_reference: reference,
-          p_status: "active",
-          p_payment_status: "approved",
-          p_payment_id: null,
-          p_payment_at: now,
-          p_period_start: now,
-          p_period_end: periodEnd,
-        });
-        const refreshed = await adminRest(`gasto_radar_entitlements?select=${encodeURIComponent(select)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
-        row = Array.isArray(refreshed) ? refreshed[0] : row;
+        // Verify actual payment was settled
+        const paymentSearch = await mercadoPago(`/payments/search?preapproval_id=${match.id}`);
+        const paymentItems = Array.isArray(paymentSearch?.results) ? paymentSearch.results : [];
+        const paymentMatch = paymentItems.find((item: any) =>
+          nonEmptyString(item?.preapproval_id) === match.id
+          && sellerId(item?.collector_id) === expectedSellerId
+          && paymentItems.length > 0
+        );
+        if (paymentMatch?.status === "settled" && paymentMatch?.status_br !== null) {
+          const subscriptionId = String(match.id);
+          const now = new Date().toISOString();
+          const periodEnd = iso(match.next_payment_date) ?? monthLater(now);
+          await adminRest("rpc/gasto_radar_apply_mp_event", "POST", {
+            p_event_id: `reconcile:${subscriptionId}`,
+            p_event_type: "subscription_preapproval",
+            p_resource_id: subscriptionId,
+            p_user_id: user.id,
+            p_subscription_id: subscriptionId,
+            p_external_reference: reference,
+            p_status: "active",
+            p_payment_status: "approved",
+            p_payment_id: null,
+            p_payment_at: now,
+            p_period_start: now,
+            p_period_end: periodEnd,
+          });
+          const refreshed = await adminRest(`gasto_radar_entitlements?select=${encodeURIComponent(select)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
+          row = Array.isArray(refreshed) ? refreshed[0] : row;
+        }
       }
     }
 
