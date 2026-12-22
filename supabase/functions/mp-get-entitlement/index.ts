@@ -40,14 +40,18 @@ function monthLater(value: string): string {
   return date.toISOString();
 }
 
-function calculatePeriodEnd(paymentAt: string): string {
-  const date = new Date(paymentAt);
-  if (!Number.isFinite(date.getTime())) throw new Error("INVALID_PAYMENT_DATE");
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth() + 1;
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const periodEnd = new Date(Date.UTC(year, month, lastDay));
-  return periodEnd.toISOString();
+function calculatePeriodEnd(paymentAt: string, nextPaymentDate?: unknown): string {
+  const start = iso(paymentAt);
+  if (!start) throw new Error("INVALID_PAYMENT_DATE");
+  const fallback = monthLater(start);
+  const candidate = iso(nextPaymentDate);
+  const fallbackTime = Date.parse(fallback);
+  const candidateTime = candidate ? Date.parse(candidate) : NaN;
+  const end = candidate && candidateTime > Date.parse(start) && candidateTime <= fallbackTime + 24 * 60 * 60 * 1000
+    ? candidate
+    : fallback;
+  if (Date.parse(end) <= Date.parse(start)) throw new Error("INVALID_BILLING_PERIOD");
+  return end;
 }
 
 Deno.serve(async (req: Request) => {
@@ -86,13 +90,15 @@ Deno.serve(async (req: Request) => {
         const authResults = Array.isArray(authSearch?.results) ? authSearch.results : [];
         const authMatch = authResults.find((a: any) =>
           nonEmptyString(a?.preapproval_id) === match.id
-          && sellerId(a?.collector_id) === expectedSellerId
+          && a?.payment !== null
+          && typeof a?.payment === "object"
+          && nonEmptyString(a?.payment?.id) !== ""
         );
         let paymentId: string | null = null;
         let payment: any = null;
         if (authMatch) {
           // Consulta o pagamento individual pelo payment.id em /v1/payments/{id}
-          const chargePaymentId = nonEmptyString(authMatch?.charge?.payment?.id);
+          const chargePaymentId = nonEmptyString(authMatch?.payment?.id);
           if (chargePaymentId) {
             paymentId = chargePaymentId;
             const paymentResp = await mercadoPago(`/v1/payments/${encodeURIComponent(paymentId)}`);
@@ -117,7 +123,7 @@ Deno.serve(async (req: Request) => {
             // Mantém Free/Pending e permite nova reconciliação quando o pagamento vier
           } else {
             // Calcula o período baseado na data do pagamento aprovado
-            const periodEnd = calculatePeriodEnd(paymentAt);
+            const periodEnd = calculatePeriodEnd(paymentAt, match?.next_payment_date);
             // Passa o ID real do pagamento em p_payment_id (chave de idempotência única)
             await adminRest("rpc/gasto_radar_apply_mp_event", "POST", {
               p_event_id: `reconcile:${paymentId}`,
