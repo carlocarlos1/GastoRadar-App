@@ -80,7 +80,8 @@ Deno.serve(async (req: Request) => {
       );
       if (match?.id && nonEmptyString(match.status).toLowerCase() === "authorized") {
         // VALIDAÇÃO RIGOROSA DO PAGAMENTO REAL
-        // Busca as cobranças autorizadas da assinatura via fluxo oficial
+        // Busca as cobranças autorizadas da assinatura via fluxo oficial:
+        // /authorized_payments/search?preapproval_id=${match.id}
         const authSearch = await mercadoPago(`/authorized_payments/search?preapproval_id=${match.id}`);
         const authResults = Array.isArray(authSearch?.results) ? authSearch.results : [];
         const authMatch = authResults.find((a: any) =>
@@ -90,7 +91,7 @@ Deno.serve(async (req: Request) => {
         let payment: any = null;
         let paymentId: string | null = null;
         if (authMatch) {
-          // Consulta o pagamento individual pelo payment.id
+          // Consulta o pagamento individual pelo payment.id em /v1/payments/{id}
           const chargePaymentId = nonEmptyString(authMatch?.charge?.payment?.id);
           if (chargePaymentId) {
             paymentId = chargePaymentId;
@@ -109,7 +110,7 @@ Deno.serve(async (req: Request) => {
           && sellerId(payment.collector_id) === expectedSellerId;
         if (paymentApproved) {
           const subscriptionId = String(match.id);
-          // Usa a data real de aprovação do pagamento, não now
+          // Usa a data real de aprovação do pagamento, NÃO now
           const paymentAt = iso(payment?.date_approved) ?? iso(authMatch?.date_approved) ?? null;
           // Calcula o período baseado na data do pagamento aprovado
           const periodEnd = paymentAt ? calculatePeriodEnd(paymentAt) : null;
