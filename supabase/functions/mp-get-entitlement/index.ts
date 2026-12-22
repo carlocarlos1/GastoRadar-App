@@ -48,14 +48,15 @@ Deno.serve(async (req: Request) => {
   try {
     const select = "plan,status,provider,provider_subscription_id,provider_external_reference,current_period_end,last_payment_status";
     const rows = await adminRest(`gasto_radar_entitlements?select=${encodeURIComponent(select)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
-    let row = Array.isArray(rows) ? rows[0] : null;
+    let row: any = Array.isArray(rows) ? rows[0] : null;
 
     // Reconciliation: a reserved row (provider_subscription_id IS NULL) has an
     // approved Mercado Pago subscription that the webhook could not link (the
     // create function's final write never persisted the subscription id).
     // Query the official API by the server-generated external reference and,
     // only when the preapproval is confirmed (authorized), seller-owned and
-    // plan-matching, and when the payment is confirmed (status=settled), apply it through the service-role RPC.
+    // plan-matching, and when the payment is confirmed (status=approved with
+    // exact amount and currency), apply it through the service-role RPC.
     const reference = nonEmptyString(row?.provider_external_reference);
     const storedSubscriptionId = nonEmptyString(row?.provider_subscription_id);
     if (row && reference.startsWith(`gasto-radar-pro:${user.id}:`) && !storedSubscriptionId && userIdFromExternalReference(reference) === user.id.toLowerCase()) {
@@ -68,15 +69,22 @@ Deno.serve(async (req: Request) => {
         && matchesPlan(item?.auto_recurring)
       );
       if (match?.id && nonEmptyString(match.status).toLowerCase() === "authorized") {
-        // Verify actual payment was settled
-        const paymentSearch = await mercadoPago(`/payments/search?preapproval_id=${match.id}`);
-        const paymentItems = Array.isArray(paymentSearch?.results) ? paymentSearch.results : [];
-        const paymentMatch = paymentItems.find((item: any) =>
-          nonEmptyString(item?.preapproval_id) === match.id
-          && sellerId(item?.collector_id) === expectedSellerId
-          && paymentItems.length > 0
+        // Verify actual payment was approved (not just authorized/settled).
+        // Only when payment status is exactly "approved" with transaction_amount=9 and currency_id="BRL"
+        // do we grant Pro access. This prevents granting Pro when only the subscription
+        // is authorized but no real payment has been captured yet.
+        const paymentSearch = await mercadoPago(`/v1/payments/search?preapproval_id=${match.id}`);
+        const paymentResults = Array.isArray(paymentSearch?.results) ? paymentSearch.results : [];
+        const paymentMatch = paymentResults.find((p: any) =>
+          nonEmptyString(p?.preapproval_id) === match.id
+          && sellerId(p?.collector_id) === expectedSellerId
         );
-        if (paymentMatch?.status === "settled" && paymentMatch?.status_br !== null) {
+        // Concede Pro apenas se o pagamento real tiver status "approved"
+        // com transaction_amount === 9 e currency_id === "BRL".
+        const paymentApproved = paymentMatch?.status === "approved"
+          && Number(paymentMatch?.transaction_amount) === 9
+          && paymentMatch?.currency_id === "BRL";
+        if (paymentApproved) {
           const subscriptionId = String(match.id);
           const now = new Date().toISOString();
           const periodEnd = iso(match.next_payment_date) ?? monthLater(now);
@@ -94,9 +102,12 @@ Deno.serve(async (req: Request) => {
             p_period_start: now,
             p_period_end: periodEnd,
           });
+          // Refresh the row from the DB after applying the event.
           const refreshed = await adminRest(`gasto_radar_entitlements?select=${encodeURIComponent(select)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
           row = Array.isArray(refreshed) ? refreshed[0] : row;
         }
+        // Se ainda não houver pagamento aprovado, mantém o usuário em Free/Pending.
+        // A reconciliação pode ser executada novamente quando o pagamento vier.
       }
     }
 
