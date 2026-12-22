@@ -404,15 +404,29 @@ function statusForRpc(preapproval: Json, verifiedPaymentStatus: string): string 
 }
 
 async function findEntitlement(subscriptionId: string, externalReference: string, signal?: AbortSignal): Promise<Json | null> {
-  const query = new URLSearchParams({
-    select: "user_id,plan,status,provider,provider_subscription_id,provider_external_reference,current_period_end,last_payment_id,last_payment_at,last_payment_status",
+  const baseSelect = "user_id,plan,status,provider,provider_subscription_id,provider_external_reference,current_period_end,last_payment_id,last_payment_at,last_payment_status";
+  const exactQuery = new URLSearchParams({
+    select: baseSelect,
     provider: "eq.mercadopago",
     provider_subscription_id: `eq.${subscriptionId}`,
     provider_external_reference: `eq.${externalReference}`,
     limit: "1",
   });
-  const rows = await adminRest(`gasto_radar_entitlements?${query.toString()}`, "GET", undefined, signal);
-  return Array.isArray(rows) ? rows[0] ?? null : null;
+  const exactRows = await adminRest(`gasto_radar_entitlements?${exactQuery.toString()}`, "GET", undefined, signal);
+  if (Array.isArray(exactRows) && exactRows.length > 0) return exactRows[0];
+  // The reserved row may not have provider_subscription_id linked yet (a
+  // partial failure in the create function can leave the row with a null
+  // subscription id). Match by the server-generated external reference so a
+  // verified event can link the subscription id onto the correct user's
+  // entitlement. The caller still verifies user/seller/plan ownership.
+  const refQuery = new URLSearchParams({
+    select: baseSelect,
+    provider: "eq.mercadopago",
+    provider_external_reference: `eq.${externalReference}`,
+    limit: "1",
+  });
+  const refRows = await adminRest(`gasto_radar_entitlements?${refQuery.toString()}`, "GET", undefined, signal);
+  return Array.isArray(refRows) ? refRows[0] ?? null : null;
 }
 
 function userIdFromExternalReference(reference: string): string | null {
@@ -641,8 +655,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     if (entitlement.provider !== "mercadopago"
       || nonEmptyString(entitlement.user_id).toLowerCase() !== linkedUserId
-      || nonEmptyString(entitlement.provider_subscription_id) !== subscriptionId
       || nonEmptyString(entitlement.provider_external_reference) !== externalReference) {
+      return json({ error: "entitlement_subscription_mismatch" }, 422);
+    }
+    // Allow linking a reserved row whose subscription id is not yet stored;
+    // otherwise the stored subscription id must match the verified resource.
+    const storedSubscriptionId = nonEmptyString(entitlement.provider_subscription_id);
+    if (storedSubscriptionId && storedSubscriptionId !== subscriptionId) {
       return json({ error: "entitlement_subscription_mismatch" }, 422);
     }
 
