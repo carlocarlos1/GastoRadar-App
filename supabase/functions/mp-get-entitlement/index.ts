@@ -40,6 +40,16 @@ function monthLater(value: string): string {
   return date.toISOString();
 }
 
+function calculatePeriodEnd(paymentAt: string): string {
+  const date = new Date(paymentAt);
+  if (!Number.isFinite(date.getTime())) throw new Error("INVALID_PAYMENT_DATE");
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const periodEnd = new Date(Date.UTC(year, month, lastDay));
+  return periodEnd.toISOString();
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   let user: { id: string; email: string };
@@ -69,25 +79,41 @@ Deno.serve(async (req: Request) => {
         && matchesPlan(item?.auto_recurring)
       );
       if (match?.id && nonEmptyString(match.status).toLowerCase() === "authorized") {
-        // Verify actual payment was approved (not just authorized/settled).
-        // Only when payment status is exactly "approved" with transaction_amount=9 and currency_id="BRL"
-        // do we grant Pro access. This prevents granting Pro when only the subscription
-        // is authorized but no real payment has been captured yet.
-        const paymentSearch = await mercadoPago(`/v1/payments/search?preapproval_id=${match.id}`);
-        const paymentResults = Array.isArray(paymentSearch?.results) ? paymentSearch.results : [];
-        const paymentMatch = paymentResults.find((p: any) =>
-          nonEmptyString(p?.preapproval_id) === match.id
-          && sellerId(p?.collector_id) === expectedSellerId
+        // VALIDAÇÃO RIGOROSA DO PAGAMENTO REAL
+        // Busca as cobranças autorizadas da assinatura via fluxo oficial
+        const authSearch = await mercadoPago(`/authorized_payments/search?preapproval_id=${match.id}`);
+        const authResults = Array.isArray(authSearch?.results) ? authSearch.results : [];
+        const authMatch = authResults.find((a: any) =>
+          nonEmptyString(a?.preapproval_id) === match.id
+          && sellerId(a?.collector_id) === expectedSellerId
         );
-        // Concede Pro apenas se o pagamento real tiver status "approved"
-        // com transaction_amount === 9 e currency_id === "BRL".
-        const paymentApproved = paymentMatch?.status === "approved"
-          && Number(paymentMatch?.transaction_amount) === 9
-          && paymentMatch?.currency_id === "BRL";
+        let payment: any = null;
+        let paymentId: string | null = null;
+        if (authMatch) {
+          // Consulta o pagamento individual pelo payment.id
+          const chargePaymentId = nonEmptyString(authMatch?.charge?.payment?.id);
+          if (chargePaymentId) {
+            paymentId = chargePaymentId;
+            const paymentResp = await mercadoPago(`/v1/payments/${encodeURIComponent(paymentId)}`);
+            payment = paymentResp;
+          }
+        }
+        // Só concede Pro se o pagamento real tiver:
+        // status === "approved"; transaction_amount === 9; currency_id === "BRL"
+        // preapproval_id correspondente; collector_id correspondente ao vendedor
+        const paymentApproved = payment
+          && payment.status === "approved"
+          && Number(payment.transaction_amount) === 9
+          && payment.currency_id === "BRL"
+          && nonEmptyString(preapproval_id) === match.id
+          && sellerId(payment.collector_id) === expectedSellerId;
         if (paymentApproved) {
           const subscriptionId = String(match.id);
-          const now = new Date().toISOString();
-          const periodEnd = iso(match.next_payment_date) ?? monthLater(now);
+          // Usa a data real de aprovação do pagamento, não now
+          const paymentAt = iso(payment?.date_approved) ?? iso(authMatch?.date_approved) ?? null;
+          // Calcula o período baseado na data do pagamento aprovado
+          const periodEnd = paymentAt ? calculatePeriodEnd(paymentAt) : null;
+          // Passa o ID real do pagamento em p_payment_id
           await adminRest("rpc/gasto_radar_apply_mp_event", "POST", {
             p_event_id: `reconcile:${subscriptionId}`,
             p_event_type: "subscription_preapproval",
@@ -97,9 +123,9 @@ Deno.serve(async (req: Request) => {
             p_external_reference: reference,
             p_status: "active",
             p_payment_status: "approved",
-            p_payment_id: null,
-            p_payment_at: now,
-            p_period_start: now,
+            p_payment_id: paymentId,
+            p_payment_at: paymentAt,
+            p_period_start: paymentAt,
             p_period_end: periodEnd,
           });
           // Refresh the row from the DB after applying the event.
