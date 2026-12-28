@@ -16,10 +16,10 @@ import java.util.LinkedHashMap;
  * The payload carries a "_deleted" map: { collection: [id1, id2, ...] }.
  */
 final class LocalCloudData {
-    private static final String[] JSON_KEYS={"subs","radar","opportunities","snapshots","expense_events","calendar_payments","alternatives","assistant_history","dismissed_waste"};
-    private static final String[] BOOLEAN_KEYS={"reminders","notify_first_reminder","notify_five_days","notify_due_today","notify_price_drop","notification_sound_enabled","notification_vibration"};
+    private static final String[] JSON_KEYS={"subs","radar","opportunities","snapshots","expense_events","calendar_payments","alternatives","assistant_history","dismissed_waste","imported_patterns","manual_expenses","manual_expense_payments","expense_changes","savings_goals"};
+    private static final String[] BOOLEAN_KEYS={"reminders","notify_first_reminder","notify_five_days","notify_due_today","notify_price_drop","notify_trial_end","notification_sound_enabled","notification_vibration"};
     private static final String[] INTEGER_KEYS={"reminder_hour","reminder_minute","reminder_advance_days"};
-    private static final String[] STRING_KEYS={"monthlyBudget","notification_sound","vibration_mode","accent","profile_name"};
+    private static final String[] STRING_KEYS={"monthlyBudget","notification_sound","vibration_mode","accent","profile_name","custom_categories","category_budgets"};
     private static final String TOMBSTONES_KEY="_deleted_tombstones";
     private LocalCloudData(){}
 
@@ -89,7 +89,7 @@ final class LocalCloudData {
         }catch(Exception ignored){}
     }
 
-    static int recordCount(JSONObject payload){if(payload==null)return 0;JSONObject data=payload.optJSONObject("data");return data==null?0:count(data,"subs")+count(data,"calendar_payments")+count(data,"expense_events")+count(data,"opportunities")+count(data,"alternatives");}
+    static int recordCount(JSONObject payload){if(payload==null)return 0;JSONObject data=payload.optJSONObject("data");return data==null?0:count(data,"subs")+count(data,"calendar_payments")+count(data,"expense_events")+count(data,"opportunities")+count(data,"alternatives")+count(data,"manual_expenses")+count(data,"manual_expense_payments")+count(data,"savings_goals");}
     private static int count(JSONObject data,String key){JSONArray a=data.optJSONArray(key);return a==null?0:a.length();}
     private static SharedPreferences activityPrefs(Context context){return context instanceof android.app.Activity?((android.app.Activity)context).getPreferences(Context.MODE_PRIVATE):context.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);}
     private static void stripDeviceImagePaths(JSONArray subs){for(int i=0;i<subs.length();i++){JSONObject s=subs.optJSONObject(i);if(s!=null)s.remove("iconPath");}}

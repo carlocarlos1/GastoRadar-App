@@ -1,128 +1,324 @@
-# Project notes
+<!-- appmama:managed -->
+# Workspace
 
-## Envio para GitHub
-- Repositório vinculado: `carlocarlos1/GastoRadar-App` (branch `main`). Use `git_commit` para commitar/enviar; não há git CLI no sandbox.
-- O git da plataforma bloqueia o commit de qualquer arquivo `.env*` (ex.: `.env.example`) por segurança, independentemente do `.gitignore`. Os nomes das variáveis de ambiente necessárias estão documentados no `README.md`.
-- Os segredos reais (Supabase service role, tokens Mercado Pago, webhook secret) são lidos apenas de variáveis de ambiente (`Deno.env.get`) nas Edge Functions. A única chave no código é a publishable do Supabase em `SupabaseClient.java` (pública por design).
+This directory is the workspace for a single Android app, built and
+installed on the phone it runs on.
 
-## Supabase remoto (conferência somente leitura)
-- Project Ref: nnzqznlwmprnlzfxsyyh, URL: https://nnzqznlwmprnlzfxsyyh.supabase.co
-- Edge Functions publicadas (confirmadas via HTTP):
-  - mp-return: 200 OK — publicada e funcionando (página HTML de retorno)
-  - mp-webhook: 405 Method Not Allowed — publicada, existe (só aceita POST)
-  - mp-get-entitlement: 401 — existe, exige autenticação (JWT)
-  - mp-create-subscription: 401 — existe, exige autenticação (JWT)
-  - mp-cancel-subscription: 401 — existe, exige autenticação (JWT)
-- Tabelas, RPCs, políticas RLS e secrets: NÃO acessíveis. Sem service_role key; a ferramenta read_url não permite cabeçalhos apikey/Authorization.
-- Não foi possível comparar versões remotas vs locais de tabelas/RPCs/RLS.
+## Build environment
+- JDK 21, Gradle 9.7, `aapt2` and `apksigner` are already on PATH.
+- An Android SDK is installed at `$ANDROID_HOME` (already set): the
+  API 36 platform and build-tools 36.0.0. Use `compileSdk = 36`,
+  `targetSdk = 36` and the Android Gradle Plugin 9.4.1. Don't download,
+  install or point `sdk.dir` at another SDK, and there is no
+  `sdkmanager`; if an existing project asks for another platform,
+  move it to 36 instead.
+- `~/.gradle/gradle.properties` already sets `android.aapt2FromMavenOverride`
+  and the Gradle daemon's memory, and wins over the project's own
+  `gradle.properties`: don't set `org.gradle.jvmargs` or other daemon
+  options. If a build really needs different ones, pass them on the
+  command line for that build instead (`--no-configuration-cache`,
+  `-Dorg.gradle.jvmargs=...`); edits to either file are overwritten.
+- Build a debug APK with plain `gradle assembleDebug`. No Gradle
+  wrapper (`./gradlew` downloads a second Gradle), no `clean`,
+  `--no-daemon`, `--rerun-tasks` or `--refresh-dependencies`, and no
+  `gradle build`, `check` or `lint` (lint downloads its own tools and
+  runs for minutes). A Gradle daemon may already be running from an
+  earlier build; it is reused, which is what makes builds fast.
+- Builds on this phone take turns. If another app is building,
+  `gradle` says so and waits for it before it starts. Run the build in
+  the foreground and allow the command up to 30 minutes, so a build
+  that is waiting its turn isn't cut off; don't wrap it in `timeout`
+  or `nohup`, and don't start a second one.
+- AGP 9 compiles Kotlin itself: don't apply `org.jetbrains.kotlin.android`
+  (`kotlin("android")`). For Jetpack Compose, apply
+  `org.jetbrains.kotlin.plugin.compose` version 2.2.10, the Kotlin
+  version AGP 9.4.1 uses.
+- AppMama prepares AGP 9.4.1 and the Kotlin standard library in the
+  background, so a project that uses only those (with `minSdk = 26`,
+  the level they are prepared for) usually builds without downloading
+  anything. Every library beyond them — AndroidX, Compose, Material —
+  is downloaded, dexed and compiled on the phone on first use, which
+  takes minutes on a slow connection. Use the Android framework unless
+  the app really needs a library, and `minSdk = 26` unless it needs a
+  higher one.
+- This compiles on a phone, not a laptop — keep the project minimal and
+  buildable.
 
-## Finalização técnica (branch main, commits separados)
-- fix: preserve paid period during in_mediation — RPC `gasto_radar_apply_mp_event` não revoga mais acesso em `in_mediation`; só `refunded`/`charged_back` revogam imediatamente. Migration versionada em `supabase/manual/002_mp_event_in_mediation_preserves_paid_period.sql` (não executada no Supabase).
-- fix: remove AppMama telemetry and screenshot capture — `RadarApp.java` simplificado (sem crash report, PixelCopy, sensor de aceleração); `AndroidManifest.xml` sem `dev.appmama` em `<queries>` e sem intent-filter `OPEN_APP`; `allowBackup="false"` + `fullBackupContent="false"`.
-- fix: local deletion tombstones for sync — `LocalCloudData.java` persiste `_deleted` (tombstones por coleção) no payload e SharedPreferences; `mergeArray` ignora IDs tombstonados; `MainActivity.confirmDelete` registra tombstones antes de excluir subs/opportunities/alternatives.
-- test: add subscription and sync coverage — 22 testes puros-Java (SubscriptionMath: 6, BillingSchedule: 16). Todos passam com JDK 21.
-- build: prepare Gradle wrapper — `gradlew`, `gradlew.bat`, `gradle-wrapper.properties` (Gradle 8.10, AGP 9.4.1). `gradle-wrapper.jar` não baixado (sem rede).
-- docs: migrations and test results — AGENTS.md atualizado.
-- test: add runner and junit library — `TestRunner.java`, `junit-4.13.2.jar` no `test/lib/`.
-- fix: link subscription by external reference when id is null — webhook agora vincula por `provider_external_reference` quando `provider_subscription_id` é nulo; migration 003 relaxa WHERE na RPC.
-- feat: reconcile approved subscription in mp-get-entitlement — quando registro reservado (`provider_subscription_id IS NULL`), consulta API oficial `/preapproval/search?external_reference=`; se `authorized` + vendedor/plano conferem → aplica via RPC `reconcile:<id>` (idempotente).
-- docs: update diagnosis and corrections for Pro sync — diagnóstico completo, causas e correções registrados.
+## How to respond
+- If the user asks you to create or change an app, do it here, in this
+  directory.
+- If the user asks a question, or is just talking, answer them. Do not
+  scaffold a project, do not create files, and do not run a build.
+- An empty directory is not a request to fill it.
+- After changing the app, build it. A change is finished when
+  `gradle assembleDebug` succeeds.
 
-## Causa raiz do Pro não liberado (assinatura aprovada, app Free)
-- Sintoma: `gasto_radar_entitlements` com `plan=free`, `status=pending`, `provider_subscription_id=null`, mas assinatura aprovada no Mercado Pago.
-- Causa: o registro foi criado pela RPC de reserva com `provider_subscription_id=null`, e a gravação final do `mp-create-subscription` não persistiu o ID. O webhook `findEntitlement()` buscava por `provider_subscription_id=eq.<id>` E referência — como o ID era nulo, retornava 503 "subscription_not_yet_linked" para sempre (deadlock). A RPC também exigia `provider_subscription_id = p_subscription_id` no WHERE, então nunca conseguia vincular.
-- Correção implementada:
-  - `mp-webhook/index.ts`: `findEntitlement()` agora cai para busca por `provider_external_reference` quando o match exato falha; validação permite vincular quando `provider_subscription_id` é nulo (mas exige match se já estiver setado).
-  - `supabase/manual/003_mp_link_subscription_by_external_reference.sql`: RPC com WHERE relaxado `(provider_subscription_id = p_subscription_id OR provider_subscription_id IS NULL)` — supersede a 002. NÃO executada no Supabase ainda.
-  - `mp-get-entitlement/index.ts`: reconciliação — quando o registro está reservado (`provider_subscription_id IS NULL`), consulta a API oficial `/preapproval/search?external_reference=`; se `authorized` + vendedor/plano conferem → aplica via RPC (event id determinístico `reconcile:<id>`, idempotente). Assim o app reconhece o Pro sozinho na próxima consulta.
-- IMPORTANTE: a migration 003 precisa ser executada no Supabase (SQL Editor) para a reconciliação e o webhook funcionarem. Sem ela, a RPC antiga ainda rejeita o vínculo.
+## Design
+The person who asked will judge the app by how it looks and feels the
+moment it opens. Work as a product designer first, then as the engineer
+who builds that design.
+- Start from the subject. Decide who the app is for and what its one
+  main job is, and take the colours, type, shapes and tone from that
+  world, so this app could not be mistaken for a different kind of app.
+- Plan before writing any screen: a small palette of named colours, a
+  type scale, one spacing scale, one rule for corners and depth, and
+  the layout of the main screen. Then build every screen from that
+  plan, so things that are alike look alike.
+- If the plan is what you would have made for any app, it is a default,
+  not a design: change the part that is generic. The platform's stock
+  theme and unstyled controls, one accent colour on white or
+  near-black, every block of content in the same rounded card with the
+  same shadow, gradients as decoration, emoji as icons, and small
+  labels or badges above every heading are the usual defaults.
+- Give each screen one clear focus: the main content and the main
+  action are obvious at a glance, and everything else is quieter.
+  Fewer, stronger elements and generous spacing beat many small ones.
+- Let type do most of the work. Choose size, weight and line height on
+  purpose for titles, body and captions, and for buttons, tabs, inputs
+  and list rows too. Text is always easy to read against what is
+  behind it.
+- Write real words and use believable sample content: plain, specific,
+  sentence case. A button says what it does, an empty screen says what
+  to do next, an error says what went wrong and how to fix it. No
+  placeholder text or grey boxes.
+- Everything on screen works and answers a touch: pressed, selected and
+  disabled states are visible. Use motion only to show what changed.
+- Draw icons and illustrations as clean vector art in one style.
+- Nothing is clipped, overlapping or cramped on a small phone, touch
+  targets are comfortably large, and it holds up in dark mode if the
+  app follows the system.
+- Before you finish, go through each screen as a design critic would
+  and fix what they would point at. Then take one decoration away.
+- What the user asks for wins over all of this: follow their colours,
+  style, sketch or screenshot exactly. When changing an existing app,
+  keep its look unless they ask for a redesign.
+- For a new app or a redesign, read
+  `/data/user/0/dev.appmama/files/home/.agents/skills/frontend-design/SKILL.md` first:
+  it is the longer version of this.
+- On Android the framework is enough for a polished app, so the
+  download cost above is no reason for a plain one: give the app its
+  own theme in resources (colours, text styles, shapes, pressed and
+  selected states) instead of leaving the platform's default theme
+  and widgets showing, and draw behind the system bars with the
+  content kept clear of them.
 
-## Segurança
-- Não exponha access tokens, secrets ou chaves no aplicativo Android.
-- Não coloque credenciais privadas no GitHub.
-- Não desative autenticação ou RLS para facilitar a integração.
-- Não aceite referências externas sem validação.
-- Não permita que uma assinatura de um usuário libere Pro para outro.
-- Preserve a idempotência dos webhooks.
-- Não remova validações existentes sem justificativa técnica.
+## Name, package and icon
+- Set `app_name` to the app's real name.
+- Give a new app an `applicationId` that no other project next to this
+  one uses (check `../*/app/build.gradle*`): two apps with one id
+  install over each other. Keep it once it is set.
+- Draw the app its own launcher icon as an adaptive icon (a vector
+  foreground with the motif inside the central 66 of 108 dp, a
+  background colour, and a monochrome layer) that shows what this app
+  is, in the app's own style. An icon that came from a sample, another
+  project or Android's default is a placeholder: replace it. Keep the
+  icon when changing the app unless the user asks for a new one.
 
-## Testes
-- 22 testes puros-Java (SubscriptionMath: 6, BillingSchedule: 16) — todos passam.
-- Validação de sintaxe TypeScript: arquivos `mp-webhook/index.ts`, `mp-get-entitlement/index.ts`, `_shared/common.ts` balanceados.
-- Testes de integração (Android ↔ Supabase ↔ Mercado Pago sandbox): pendentes — dependem de credenciais de teste e deploy no Supabase.
+## Your final message
+The person reading it is usually not a developer. AppMama shows your
+last message as the summary of what you did; when a build succeeded it
+sits under an Install button, and everything you said before it is
+folded away behind a "Thought for …" line.
+- Lead with what the app now does, or what changed, in plain words:
+  two to five short bullets, or a short paragraph.
+- Leave out file names, paths, package names, Gradle, SDK and library
+  versions, and how the build environment was set up — unless the user
+  asked a technical question.
+- Don't link to the APK or say where it is. AppMama finds it and offers
+  to install it.
+- If something could not be done, say so plainly, and what you suggest.
 
-## Pendências para recuperação da assinatura existente
-1. **Executar migration 003** no Supabase SQL Editor (substituir RPC antiga pela corrigida). Sem isso, a RPC ainda exige `provider_subscription_id = p_subscription_id` e o vínculo falha.
-2. **Configurar secrets** nas Edge Functions do Supabase:
-   - `MERCADOPAGO_ACCESS_TOKEN` — token da conta MP (teste: prefixo `APP_USR-` ou `TEST-`; produção: prefixo `APP_USR-`).
-   - `MERCADOPAGO_WEBHOOK_SECRET` — secret para validação HMAC dos eventos.
-   - `MERCADOPAGO_ENVIRONMENT=test` — ou `production`, conforme ambiente.
-3. **Cadastrar webhook** no dashboard do Mercado Pago:
-   - URL: `https://nnzqznlwmprnlzfxsyyh.supabase.co/functions/v1/mp-webhook`
-   - Eventos: `subscription_preapproval`, `payment`, `chargebacks`, `claims`.
-   - Confirmar o secret configurado bate com o do Supabase.
-4. **Deploy das Edge Functions** no Supabase remoto:
-   ```bash
-   supabase functions deploy mp-get-entitlement mp-create-subscription mp-cancel-subscription mp-webhook mp-return
-   ```
-   (exigem `service_role` key).
-5. **Build e teste APK** (após os passos acima):
-   ```bash
-   ./gradlew assembleDebug
-   ```
-   (requer Android SDK + Build Tools + Platform SDK 36; `local.properties` com `sdk.dir=<caminho>`).
+## Skills
+- Skills for particular kinds of app live in `/data/user/0/dev.appmama/files/home/.agents/skills`
+  (one folder each, with a `SKILL.md`). Use the one that fits the request.
+- If the user wants a game, read
+  `/data/user/0/dev.appmama/files/home/.agents/skills/android-game/SKILL.md` before
+  writing any code, and follow it.
+- For any other app that needs a home-screen widget, reminders or
+  notifications, photos or the camera, export/import or sharing,
+  saving data, or speech, read
+  `/data/user/0/dev.appmama/files/home/.agents/skills/android-app-features/SKILL.md`
+  and use its tested recipes.
+- If the app needs accounts or "sign in with Google", data that
+  follows the user to another phone, data several users share, or any
+  server, read
+  `/data/user/0/dev.appmama/files/home/.agents/skills/android-backend/SKILL.md` and
+  use its kit; never add Firebase or another backend SDK. If the
+  project already has a `backend/` folder, read it before changing
+  the server or the app's sign-in.
+- If the app should use AI in any way (chat, an assistant, summarise,
+  suggest, sort or tag things, answer questions), read
+  `/data/user/0/dev.appmama/files/home/.agents/skills/android-ai/SKILL.md` and copy its
+  `ai/` kit (the backend only); never add an AI SDK. Design the AI
+  screens for this app; never copy the kit sample's screens. The app
+  talks to the AI provider itself:
+  the user's own ChatGPT plan first, then OpenRouter's free models,
+  then an API key the user picks in the app's AI settings screen.
+  Never put an API key in the app, and never route its AI through
+  AppMama.
 
-## Recuperação da assinatura já aprovada (passo a passo)
-Após os itens 1-4 acima, o fluxo será:
-1. Webhook do Mercado Pago recebe evento (`subscription_preapproval` ou `payment`).
-2. `findEntitlement()` busca no Supabase por `provider_external_reference` = `"gasto-radar-pro:..."`.
-3. Se encontrar registro com `provider_subscription_id = null` → **vínculo automático** (nova lógica do webhook).
-4. Se o registro tiver `provider_subscription_id` ainda nulo → `mp-get-entitlement` dispara reconciliação:
-   - Chama `GET /preapproval/search?external_reference=gasto-radar-pro:...` na API do Mercado Pago.
-   - Verifica se `status === "authorized"`, `collector_id` (sellerId) bate, `auto_recurring` é plano R$ 9,00/mês sem trial.
-   - Se válido → chama RPC `gasto_radar_apply_mp_event` com event id `reconcile:<id>`.
-   - RPC (com migration 003) atualiza `plan=pro`, `status=active`, `current_period_end=...`, `provider_subscription_id=<id real>`.
-5. **Próxima chamada do Android** `refreshProEntitlement()` → `mp-get-entitlement` retorna `has_access=true`, `plan=pro` → UI atualiza para modo Pro.
+## Crash reports
+Every app built here reports its crashes back to AppMama, so the user
+can get them fixed with one tap. When you create an app (or find one
+without it), install this handler first thing in the `Application`
+subclass's `onCreate` — create one and register it in the manifest if
+there is none. If the app already has a crash handler that doesn't send
+`dev.appmama.extra.SENDER`, replace it with this one. Translate it to Java if the
+project is Java; there, build the trace with a `StringWriter` and
+`printStackTrace`. Never use `Log.getStackTraceString`: it returns an
+empty string for any crash caused by a network error, and AppMama
+drops a report with no trace.
 
-Nunca libere Pro apenas porque o usuário retornou do checkout ou porque enviou um identificador. A confirmação precisa vir da API oficial do Mercado Pago + validação no Supabase.
+```kotlin
+val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+    try {
+        // Proves to AppMama which app sent the report.
+        val sender = android.app.PendingIntent.getBroadcast(
+            this, 0,
+            android.content.Intent("dev.appmama.action.REPORT_CRASH").setPackage(packageName),
+            android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        startActivity(
+            android.content.Intent("dev.appmama.action.REPORT_CRASH")
+                .setPackage("dev.appmama")
+                .putExtra("dev.appmama.extra.PACKAGE", packageName)
+                .putExtra("dev.appmama.extra.SENDER", sender)
+                .putExtra("dev.appmama.extra.TRACE", error.stackTraceToString().take(20000))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Throwable) {
+    }
+    // The system's handler logs the crash and ends the process.
+    if (previousHandler != null) {
+        previousHandler.uncaughtException(thread, error)
+    } else {
+        android.os.Process.killProcess(android.os.Process.myPid())
+        kotlin.system.exitProcess(10)
+    }
+}
+```
 
-## Código final corrigido (arquivos modificados)
-- `supabase/functions/mp-webhook/index.ts` — `findEntentlement()` agora tenta match exato (`provider_subscription_id + provider_external_reference`); se falha (ID nulo), cai para busca apenas por `provider_external_reference`. Validação permite vincular na primeira vez; se ID já estiver setado, exige match.
-- `supabase/functions/mp-get-entitlement/index.ts` — reconciliação: quando `provider_subscription_id IS NULL` e `provider_external_reference` começa com `gasto-radar-pro:${user.id}:` + o usuário da referência confere → consulta API oficial `/preapproval/search?external_reference=...`; se `authorized` + seller + plano R$ 9,00/mês sem trial → aplica via RPC `gasto_radar_apply_mp_event` com event id `reconcile:<id>` (idempotente).
-- `supabase/manual/003_mp_link_subscription_by_external_reference.sql` — RPC `gasto_radar_apply_mp_event` com WHERE relaxado `(provider_subscription_id = p_subscription_id OR provider_subscription_id IS NULL) AND provider_external_reference = p_external_reference AND provider = 'mercadopago'` — supersede a 002. Necessita execução no Supabase.
+Also add `<queries><package android:name="dev.appmama" /></queries>`
+to the manifest. Keep the handler when you change the app.
 
-## Critérios exatos para liberar Pro
-O Android libera acesso Pro quando `refreshProEntitlement()` recebe do `mp-get-entitlement`:
-- `plan === "pro"` E
-- `has_access === true` (todos os seguintes devem ser verdadeiros):
-  - `current_period_end` existe e é **posterior** à data/hora atual (`Date.parse(current_period_end) > Date.now()`)
-  - `status` está em `["active", "past_due", "canceled", "paused", "pending"]` (status permite acesso)
-  - `last_payment_status` não é `"refunded"` nem `"charged_back"` (payment revoga acesso)
-- `in_mediation` (disputa em análise) **não** revoga acesso durante período já pago.
+## Open from AppMama
+Give the app's launcher activity this second intent filter, next to its
+MAIN/LAUNCHER one, so AppMama can tell the app is installed and open it
+(Android hides installed apps from AppMama otherwise). Add it to any app
+that lacks it, and keep it.
 
-## Como recuperar a assinatura que já foi aprovada
-1. Executar migration 003 no Supabase SQL Editor.
-2. Configurar secrets `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `MERCADOPAGO_ENVIRONMENT=test` nas Edge Functions.
-3. Cadastrar webhook no dashboard do Mercado Pago (URL + eventos).
-4. Deploy das Edge Functions no Supabase.
-5. Aguardar o próximo evento do webhook (ou disparar reconciliação via `mp-get-entitlement`).
-6. O app reconhecerá o Pro automaticamente na próxima sincronização / abertura.
+```xml
+<intent-filter>
+    <action android:name="dev.appmama.action.OPEN_APP" />
+    <category android:name="android.intent.category.DEFAULT" />
+</intent-filter>
+```
 
-## Testes que comprovam segurança (não liberam Pro indevidamente)
-- Assinatura aprovada sem cobrança paga (status `authorized`, sem `transaction_amount` confirmado ≥ 9 BRL) → **não** libera Pro (validação no `paymentStatus` e no `matchesPlan`).
-- Reembolso parcial → **não** revoga (apenas `refunded` com valor completo ≥ 9 BRL revoga).
-- Chargeback desfavorável (`coverage_applied === false`) → **revoga** imediatamente.
-- Disputa em análise (`in_mediation`) → **não** revoga (período pago preservado).
-- Cancelamento da renovação → **não** elimina acesso antes do fim do período pago.
-- Eventos duplicados/fora de ordem → **idempotência** via `event_id` e `ON CONFLICT DO NOTHING` na tabela de webhooks.
+## Shake to send feedback
+Every app built here also lets the user shake the phone to send AppMama
+a screenshot of what they're looking at, so they can say what to change
+without describing the screen. Install this in the same `onCreate`,
+right after the crash handler (same rules: create it if missing, keep
+it, translate it for Java). It only runs on a phone that has AppMama,
+and only while one of the app's screens is showing. Leave it out only
+if the app itself reacts to shaking the phone (a "shake to roll" dice
+app, say).
 
-## Preservação do projeto
-- ✅ Estrutura original AppMama (telas, navegação, componentes Java)
-- ✅ Recursos Android (XML, imagens, sons, SVG, mipmap)
-- ✅ Gradle/AGP 9.4.1, Compile SDK 36, Min SDK 26
-- ✅ Login, modo visitante, sincronização LocalCloudData
-- ✅ Funcionalidades não relacionadas à assinatura (Spotify, Open Finance, cupons, lembretes)
-- ✅ 22 testes puros-Java (todos passando)
-- ✅ Gradle Wrapper criado (jar pendente — sem rede)
+```kotlin
+val app: android.app.Application = this
+val appMamaInstalled = try {
+    packageManager.getPackageInfo("dev.appmama", 0)
+    true
+} catch (_: Exception) {
+    false
+}
+if (appMamaInstalled) registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+    private val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
+    private var listener: android.hardware.SensorEventListener? = null
 
-Não foram feitas alterações visuais nem reconstrução do aplicativo. Todas as mudanças são exclusivamente na integração de pagamentos (Edge Functions, RPCs, lógica de entitlement).
+    override fun onActivityResumed(activity: android.app.Activity) {
+        val accelerometer = sensors?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        var jolts = 0
+        var firstJolt = 0L
+        var lastJolt = 0L
+        listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val (x, y, z) = event.values
+                // About 2.7 g: a deliberate shake, not walking or tilting.
+                if (x * x + y * y + z * z < 26f * 26f) return
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastJolt < 200) return
+                if (now - firstJolt > 1500) { jolts = 0; firstJolt = now }
+                lastJolt = now
+                if (++jolts == 3) sendScreenshot(activity)
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        sensors.registerListener(listener, accelerometer, android.hardware.SensorManager.SENSOR_DELAY_UI)
+    }
+
+    override fun onActivityPaused(activity: android.app.Activity) {
+        listener?.let { sensors?.unregisterListener(it) }
+        listener = null
+    }
+
+    private fun sendScreenshot(activity: android.app.Activity) {
+        val view = activity.window.decorView
+        if (view.width == 0 || view.height == 0) return
+        val shot = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        // PixelCopy sees what is on screen, SurfaceView games included.
+        android.view.PixelCopy.request(activity.window, shot, { result ->
+            if (result != android.view.PixelCopy.SUCCESS) return@request
+            val scale = minOf(1f, 1080f / maxOf(shot.width, shot.height))
+            val small = android.graphics.Bitmap.createScaledBitmap(
+                shot, (shot.width * scale).toInt().coerceAtLeast(1), (shot.height * scale).toInt().coerceAtLeast(1), true,
+            )
+            val jpeg = java.io.ByteArrayOutputStream()
+                .also { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, it) }
+                .toByteArray()
+            try {
+                // Proves to AppMama which app sent the screenshot.
+                val sender = android.app.PendingIntent.getBroadcast(
+                    app, 1,
+                    android.content.Intent("dev.appmama.action.SEND_FEEDBACK").setPackage(app.packageName),
+                    android.app.PendingIntent.FLAG_IMMUTABLE,
+                )
+                activity.startActivity(
+                    android.content.Intent("dev.appmama.action.SEND_FEEDBACK")
+                        .setPackage("dev.appmama")
+                        .putExtra("dev.appmama.extra.PACKAGE", app.packageName)
+                        .putExtra("dev.appmama.extra.SENDER", sender)
+                        .putExtra("dev.appmama.extra.SCREENSHOT", jpeg)
+                )
+            } catch (_: Throwable) {
+            }
+        }, android.os.Handler(android.os.Looper.getMainLooper()))
+    }
+
+    override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+    override fun onActivityStarted(activity: android.app.Activity) {}
+    override fun onActivityStopped(activity: android.app.Activity) {}
+    override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+    override fun onActivityDestroyed(activity: android.app.Activity) {}
+})
+```
+
+When you tell the user about a new app, mention once that they can
+shake it to send a screenshot back to AppMama.
+
+
+## Attachments
+The user may attach screenshots, sketches or files (PDF, Excel, Word,
+text, Markdown, CSV, JSON). They are saved under
+`.appmama/attachments/` and named in the message — open them to see
+them. For a PDF, spreadsheet or Word file, AppMama has already saved
+its text beside it as `<name>.txt` (a spreadsheet as CSV per sheet);
+read that rather than the original. Files from earlier messages stay
+there, so you can go back to them later. Don't copy attachments into
+the app unless the user asks, e.g. "use this price list as the data".
+
+## Versions
+AppMama commits this directory to a local git repository after every
+successful build, so the user can go back to an earlier version. Don't
+commit, rewrite or delete that history yourself.

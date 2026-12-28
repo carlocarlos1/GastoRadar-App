@@ -9,6 +9,7 @@ def releaseSigning = [
 def releaseSigningConfigured = releaseSigning.values().every { it != null && !it.trim().isEmpty() }
 
 dependencies {
+    implementation 'com.google.android.gms:play-services-ads:25.6.0'
     implementation 'androidx.credentials:credentials:1.6.0'
     implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
@@ -17,7 +18,7 @@ dependencies {
 android {
     namespace 'br.com.gastoradar'
     compileSdk 36
-    defaultConfig { applicationId 'br.com.gastoradar'; minSdk 26; targetSdk 36; versionCode 12; versionName '2.1' }
+    defaultConfig { applicationId 'br.com.gastoradar'; minSdk 26; targetSdk 36; versionCode 15; versionName '2.4' }
     signingConfigs {
         if (releaseSigningConfigured) {
             release {

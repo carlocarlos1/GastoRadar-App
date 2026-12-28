@@ -1,11 +1,11 @@
 [functions.mp-create-subscription]
-verify_jwt = false
+verify_jwt = true
 
 [functions.mp-cancel-subscription]
-verify_jwt = false
+verify_jwt = true
 
 [functions.mp-get-entitlement]
-verify_jwt = false
+verify_jwt = true
 
 [functions.mp-webhook]
 verify_jwt = false
