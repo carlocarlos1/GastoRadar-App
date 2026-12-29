@@ -10,7 +10,7 @@ import java.io.*;
 
 public class RadarApp extends Application {
  @Override public void onCreate(){ super.onCreate();
-  AdIntegration.installDevelopmentProvider();
+  AdIntegration.installDevelopmentProvider(this);
   final Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
   Thread.setDefaultUncaughtExceptionHandler((thread,error)->{try{
    PendingIntent sender=PendingIntent.getBroadcast(this,0,new Intent("dev.appmama.action.REPORT_CRASH").setPackage(getPackageName()),PendingIntent.FLAG_IMMUTABLE);
