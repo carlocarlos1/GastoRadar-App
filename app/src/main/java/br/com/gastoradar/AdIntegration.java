@@ -40,58 +40,85 @@ final class AdIntegration {
 
     /** Installs Google's demo banner and initializes the SDK once from Application.onCreate(). */
     static void installDevelopmentProvider(Context context) {
+        Log.i(TAG, "Installing Google demo banner provider; live production IDs are disabled");
         installProvider(AdIntegration::createTestBanner);
         synchronized (AdIntegration.class) {
-            if (initializationStarted) return;
+            if (initializationStarted) {
+                Log.i(TAG, "Mobile Ads SDK initialization already started");
+                return;
+            }
             initializationStarted = true;
         }
-        MobileAds.initialize(context.getApplicationContext(), status -> {
-            Log.i(TAG, "Mobile Ads SDK initialization completed");
-            MAIN.post(() -> {
-                ArrayList<PendingBanner> ready;
-                synchronized (AdIntegration.class) {
-                    sdkReady = true;
-                    ready = new ArrayList<>(WAITING);
-                    WAITING.clear();
-                }
-                for (PendingBanner item : ready) loadIfAllowed(item);
+        Log.i(TAG, "Initializing Mobile Ads SDK with the Google demo App ID from AndroidManifest.xml");
+        try {
+            MobileAds.initialize(context.getApplicationContext(), status -> {
+                Log.i(TAG, "Mobile Ads SDK initialization completed; adapters="
+                        + (status == null ? "unknown" : status.getAdapterStatusMap()));
+                MAIN.post(() -> {
+                    ArrayList<PendingBanner> ready;
+                    synchronized (AdIntegration.class) {
+                        sdkReady = true;
+                        ready = new ArrayList<>(WAITING);
+                        WAITING.clear();
+                    }
+                    Log.i(TAG, "SDK ready; resuming " + ready.size() + " queued banner request(s)");
+                    for (PendingBanner item : ready) loadIfAllowed(item);
+                });
             });
-        });
+        } catch (RuntimeException error) {
+            synchronized (AdIntegration.class) { initializationStarted = false; }
+            Log.e(TAG, "Mobile Ads SDK initialization threw before completion", error);
+        }
     }
 
     static void placeFreeBanner(Activity activity, ViewGroup host, boolean pro) {
         Provider current = provider;
-        if (pro || current == null || activity == null || host == null) return;
+        if (pro) { Log.i(TAG, "Banner request skipped: caller marked the plan Pro"); return; }
+        if (current == null) { Log.e(TAG, "Banner request skipped: no ad provider is installed"); return; }
+        if (activity == null || host == null) { Log.e(TAG, "Banner request skipped: Activity or host is null"); return; }
         if (Looper.myLooper() != Looper.getMainLooper()) {
+            Log.d(TAG, "Banner request moved to the main thread");
             MAIN.post(() -> placeFreeBanner(activity, host, pro));
             return;
         }
-        if (!activityUsable(activity) || PlanAccess.isPro(activity)) return;
+        if (!activityUsable(activity)) { Log.i(TAG, "Banner request skipped: Activity is finishing or destroyed"); return; }
+        if (PlanAccess.isPro(activity)) { Log.i(TAG, "Banner request skipped: current backend entitlement is Pro"); return; }
         current.placeBanner(activity, host);
     }
 
     private static void createTestBanner(Activity activity, ViewGroup host) {
-        if (PlanAccess.isPro(activity) || !activityUsable(activity)) return;
+        if (PlanAccess.isPro(activity)) { Log.i(TAG, "Banner creation skipped: current backend entitlement is Pro"); return; }
+        if (!activityUsable(activity)) { Log.i(TAG, "Banner creation skipped: Activity is finishing or destroyed"); return; }
+        if (!host.isAttachedToWindow()) { Log.i(TAG, "Banner creation skipped: host is not attached to a window"); return; }
         for (int i = 0; i < host.getChildCount(); i++) {
-            if (host.getChildAt(i) instanceof AdView) return;
+            if (host.getChildAt(i) instanceof AdView) {
+                Log.i(TAG, "Banner creation skipped: this slot already has an AdView");
+                return;
+            }
         }
 
         AdView banner = new AdView(activity);
         banner.setAdUnitId(TEST_BANNER_UNIT_ID);
         float density = activity.getResources().getDisplayMetrics().density;
-        int widthDp = Math.max(1, Math.round(host.getWidth() / density));
+        int availableWidthPx = host.getWidth() - host.getPaddingLeft() - host.getPaddingRight();
+        int widthDp = Math.max(1, Math.round(availableWidthPx / density));
         banner.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp));
         host.removeAllViews();
         host.setVisibility(View.VISIBLE);
         host.addView(banner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        Log.i(TAG, "AdView created: unit=" + TEST_BANNER_UNIT_ID + ", width=" + widthDp
+                + "dp, host=" + host.getWidth() + "x" + host.getHeight() + "px");
         banner.setAdListener(new AdListener() {
             @Override public void onAdLoaded() {
                 MAIN.post(() -> {
                     if (bannerUsable(activity, host, banner)) {
                         host.setVisibility(View.VISIBLE);
-                        Log.i(TAG, "Test banner loaded and attached");
+                        Log.i(TAG, "onAdLoaded: test banner visible; AdView=" + banner.getWidth()
+                                + "x" + banner.getHeight() + "px, host=" + host.getWidth()
+                                + "x" + host.getHeight() + "px");
                     } else {
+                        Log.w(TAG, "onAdLoaded arrived after Activity/host became unusable; destroying banner");
                         destroyBanner(host);
                     }
                 });
@@ -99,9 +126,13 @@ final class AdIntegration {
 
             @Override public void onAdFailedToLoad(LoadAdError error) {
                 Log.e(TAG, "Test banner failed: code=" + error.getCode()
-                        + ", domain=" + error.getDomain() + ", message=" + error.getMessage());
+                        + ", domain=" + error.getDomain() + ", message=" + error.getMessage()
+                        + ", responseInfo=" + error.getResponseInfo());
                 MAIN.post(() -> {
-                    if (banner.getParent() == host) host.setVisibility(View.GONE);
+                    if (banner.getParent() == host) {
+                        host.setVisibility(View.GONE);
+                        Log.w(TAG, "Banner hidden after load failure; inspect the error above for network/configuration/fill details");
+                    }
                 });
             }
 
@@ -113,6 +144,7 @@ final class AdIntegration {
         synchronized (AdIntegration.class) {
             if (!sdkReady) {
                 enqueueLocked(pending);
+                Log.i(TAG, "Banner request queued until Mobile Ads SDK initialization completes");
                 return;
             }
         }
@@ -124,17 +156,26 @@ final class AdIntegration {
         ViewGroup host = pending.host.get();
         AdView banner = pending.banner.get();
         if (activity == null || host == null || banner == null) return;
-        if (!bannerUsable(activity, host, banner) || PlanAccess.isPro(activity)) {
+        if (!bannerUsable(activity, host, banner)) {
+            Log.i(TAG, "Banner load skipped: Activity/host is not attached or is no longer usable");
+            destroyBanner(host);
+            return;
+        }
+        if (PlanAccess.isPro(activity)) {
+            Log.i(TAG, "Banner load skipped: backend entitlement is Pro");
             destroyBanner(host);
             return;
         }
         if (activity instanceof MainActivity && !((MainActivity) activity).isResumedForAds()) {
             synchronized (AdIntegration.class) { enqueueLocked(pending); }
+            Log.i(TAG, "Banner request queued: MainActivity is paused");
             return;
         }
         if (pending.loadStarted) return;
         pending.loadStarted = true;
-        Log.i(TAG, "Loading Google demo banner " + TEST_BANNER_UNIT_ID);
+        Log.i(TAG, "Requesting Google demo banner " + TEST_BANNER_UNIT_ID + "; slot="
+                + host.getWidth() + "x" + host.getHeight() + "px, attached=" + host.isAttachedToWindow()
+                + ", plan=FREE");
         banner.loadAd(new AdRequest.Builder().build());
     }
 
